@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Identify country flags from real-world photos directly in your browser using CLIP zero-shot image classification via Transformers.js (WebGPU/WASM)." />
+  <title>Flag Finder — Browser AI Flag Identifier</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111827'/%3E%3Cpath d='M9 6v20M9 7h12l-2.5 4.5L21 16H9' stroke='%236366f1' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' fill='%236366f1' fill-opacity='0.25'/%3E%3C/svg%3E"
+  />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="ambient-glow" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 21V4" />
+            <path d="M4 5h12.5a1 1 0 0 1 .8 1.6L15 10l2.3 3.4a1 1 0 0 1-.8 1.6H4" fill="currentColor" fill-opacity="0.18" />
+          </svg>
+        </div>
+        <div>
+          <h1>Flag Finder</h1>
+          <p class="subtitle">Real-world country flag recognition running 100% in your browser</p>
+        </div>
+      </div>
+
+      <div class="header-badges">
+        <span id="backend-badge" class="badge badge-muted" title="Inference runtime">Detecting runtime…</span>
+        <span id="status-badge" class="badge badge-loading" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="status-badge-text">Initializing</span>
+        </span>
+      </div>
+    </header>
+
+    <!-- Model Loading Progress Panel -->
+    <section id="loader-panel" class="card loader-panel" aria-live="polite">
+      <div class="loader-header">
+        <div class="loader-title-group">
+          <span class="spinner" id="loader-spinner" aria-hidden="true"></span>
+          <div>
+            <h2 id="loader-title">Preparing AI Model</h2>
+            <p id="loader-subtitle" class="muted">
+              Downloading <code>Xenova/clip-vit-base-patch32</code> (cached locally after first visit)
+            </p>
+          </div>
+        </div>
+        <span id="loader-percent" class="loader-percent">0%</span>
+      </div>
+
+      <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar">
+        <div class="progress-fill" id="progress-fill"></div>
+      </div>
+
+      <div class="loader-meta">
+        <span id="loader-detail" class="muted">Connecting to Hugging Face Hub…</span>
+        <span id="loader-bytes" class="mono muted"></span>
+      </div>
+    </section>
+
+    <!-- Inline Error Alert -->
+    <div id="error-banner" class="alert alert-error hidden" role="alert">
+      <svg class="alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="10" />
+        <line x1="12" y1="8" x2="12" y2="12" />
+        <line x1="12" y1="16" x2="12.01" y2="16" />
+      </svg>
+      <div class="alert-content">
+        <strong id="error-title">Something went wrong</strong>
+        <p id="error-message"></p>
+      </div>
+      <button id="error-dismiss" class="btn-icon" type="button" aria-label="Dismiss error">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18" />
+          <line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- Upload / Preview Column -->
+      <section class="card upload-card" aria-label="Upload flag photo">
+        <div class="card-heading">
+          <h2>Photo Input</h2>
+          <button id="clear-btn" class="btn-ghost hidden" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="3 6 5 6 21 6" />
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+              <path d="M10 11v6M14 11v6" />
+            </svg>
+            Clear
+          </button>
+        </div>
+
+        <input
+          id="file-input"
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          class="sr-only"
+          aria-label="Choose a flag photo (PNG, JPG, or WEBP)"
+        />
+
+        <!-- Dropzone -->
+        <div
+          id="dropzone"
+          class="dropzone"
+          role="button"
+          tabindex="0"
+          aria-label="Drop a flag photo here or press Enter to browse"
+        >
+          <div class="dropzone-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+          </div>
+          <p class="dropzone-title">Drop your flag photo here</p>
+          <p class="dropzone-hint">or <span class="link-text">browse from device</span> · paste with <kbd>Ctrl</kbd>+<kbd>V</kbd></p>
+          <div class="format-chips" aria-hidden="true">
+            <span>PNG</span>
+            <span>JPG</span>
+            <span>WEBP</span>
+          </div>
+          <p class="dropzone-note">Works with real-world photos — waves, poles, tilt, sky &amp; backgrounds.</p>
+        </div>
+
+        <!-- Preview Stage -->
+        <div id="preview-stage" class="preview-stage hidden">
+          <div class="preview-frame">
+            <img id="preview-image" alt="Uploaded flag preview" />
+            <div id="preview-overlay" class="preview-overlay hidden" aria-hidden="true">
+              <div class="overlay-pill">
+                <span class="spinner spinner-sm"></span>
+                <span id="preview-overlay-text">Analyzing…</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="preview-footer">
+            <div class="file-meta">
+              <span id="file-name" class="file-name">—</span>
+              <span id="file-details" class="muted mono">—</span>
+            </div>
+            <button id="change-btn" class="btn-secondary" type="button">Replace photo</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Results Column -->
+      <section class="card results-card" aria-label="Classification results" aria-live="polite">
+        <div class="card-heading">
+          <h2>Top 3 Predictions</h2>
+          <span id="results-meta" class="muted mono"></span>
+        </div>
+
+        <!-- Empty State -->
+        <div id="results-empty" class="results-empty">
+          <div class="empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+          </div>
+          <p class="empty-title">No photo analyzed yet</p>
+          <p class="muted">
+            Upload a real-world photo containing a flag to compare it against
+            <span id="country-count-label">country</span> candidates using CLIP zero-shot classification.
+          </p>
+        </div>
+
+        <!-- Loading / Analyzing Skeleton -->
+        <div id="results-loading" class="results-loading hidden">
+          <div class="skeleton-card skeleton-top"></div>
+          <div class="skeleton-card"></div>
+          <div class="skeleton-card"></div>
+          <p id="results-loading-text" class="muted center-text">Scoring candidate flags…</p>
+        </div>
+
+        <!-- Prediction List -->
+        <ol id="results-list" class="results-list hidden"></ol>
+
+        <!-- Low-confidence tip -->
+        <div id="low-confidence-note" class="hint-banner hidden">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="16" x2="12" y2="12" />
+            <line x1="12" y1="8" x2="12.01" y2="8" />
+          </svg>
+          <span>Low top confidence — try cropping closer to the flag or using a clearer angle.</span>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <p>
+        Zero-backend static app powered by
+        <a href="https://huggingface.co/docs/transformers.js" target="_blank" rel="noopener noreferrer">Transformers.js</a>
+        &amp;
+        <a href="https://huggingface.co/Xenova/clip-vit-base-patch32" target="_blank" rel="noopener noreferrer">CLIP ViT-B/32</a>.
+        Flag data &amp; images from
+        <a href="https://flagpedia.net/download/api" target="_blank" rel="noopener noreferrer">FlagCDN</a>.
+        Photos never leave your device.
+      </p>
+    </footer>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
